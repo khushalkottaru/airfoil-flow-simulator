@@ -1,0 +1,14 @@
+# Mac system files
+.DS_Store
+
+# Python compiled files
+__pycache__/
+*.pyc
+
+# Virtual Environment (Don't upload libraries!)
+venv/
+.venv/
+env/
+
+# IDE settings (Optional, if you use VS Code)
+.vscode/

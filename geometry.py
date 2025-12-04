@@ -38,32 +38,45 @@ def generate_coords(naca_number, num_points=100, c=1.0):
     xi = x/c
 
     # Equation broken up into terms (use the normalized variable)
-    term1 = A_0 * np.sqrt(x)
+    term1 = A_0 * np.sqrt(xi)
     term2 = -A_1 * xi
     term3 = -A_2 * xi**2
     term4 = A_3 * xi**3
     term5 = -A_4 * xi**4
 
     # Final equation for thickness (yt)
-    yt = (5 * max_thickness) * (term1 + term2 + term3 + term4 + term5)
+    yt = (5 * max_thickness * c) * (term1 + term2 + term3 + term4 + term5)
 
-    # Find camber line (yc) and camber slope (dyc)
-    yc = np.where(x <= location_max_camber,
-                  (max_camber / location_max_camber**2) *
-                  (2 * location_max_camber * x - x**2),
-                  (max_camber / (1 - location_max_camber)**2) * (1 - 2 * location_max_camber + 2 * location_max_camber * x - x**2))
+    # Start camber calculation
+    yc = np.zeros_like(x)  # Camber line
+    dyc = np.zeros_like(x)  # Slope of camber line
 
-    dyc = np.where(x <= location_max_camber,
-                   (2 * max_camber / location_max_camber**2) *
-                   (location_max_camber - x),
-                   (2 * max_camber / (1 - location_max_camber)**2) * (location_max_camber - x))
+    # Only calculate camber if the wing actually HAS camber (p > 0)
+    if location_max_camber > 0:
+        # Forward of max camber
+        idx_fwd = xi <= location_max_camber
+        yc[idx_fwd] = (max_camber / location_max_camber**2) * \
+                      (2 * location_max_camber *
+                       xi[idx_fwd] - xi[idx_fwd]**2) * c
+
+        dyc[idx_fwd] = (2 * max_camber / location_max_camber**2) * \
+                       (location_max_camber - xi[idx_fwd])
+
+        # Aft of max camber
+        idx_aft = xi > location_max_camber
+        yc[idx_aft] = (max_camber / (1 - location_max_camber)**2) * \
+                      ((1 - 2 * location_max_camber) + 2 *
+                       location_max_camber * xi[idx_aft] - xi[idx_aft]**2) * c
+
+        dyc[idx_aft] = (2 * max_camber / (1 - location_max_camber)**2) * \
+                       (location_max_camber - xi[idx_aft])
 
     # Project the thickness perpendicular to the camber line using simple trigonometry
     # Angle of spine at each point (theta)
     theta = np.arctan(dyc)
 
     # Upper surface of wing
-    x_upper = x/c - yt * np.sin(theta)
+    x_upper = x - yt * np.sin(theta)
     y_upper = yc + yt * np.cos(theta)
 
     # Lower surface of wing

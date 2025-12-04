@@ -80,7 +80,7 @@ def build_influence_matrix(panels, V_inf=10.0, alpha=0.0):
                 # We use 0.0 here assuming the integral handles the singularity or we skip it.
                 # Strictly speaking, we usually set the diagonal to 0.5 for Source methods.
                 # For Vortex methods, the self-induced normal velocity is 0.
-                normal_velocity_influence = 0
+                normal_velocity_influence = 1e-6
             else:
                 u, w = compute_geometric_integral(panel_i, panel_j)
 
@@ -109,6 +109,16 @@ def build_influence_matrix(panels, V_inf=10.0, alpha=0.0):
         # We want (Induced + Wind) = 0  =>  Induced = -Wind
         rhs[i] = -wind_normal_component
 
+        # Kutta Condition
+        # Zero out the last row of the matrix
+        matrix[-1, :] = 0.0
+
+        # Set the coefficients for the first and last panels
+        matrix[-1, 0] = 1.0   # Coefficient for Gamma_0 (Top Tail)
+        matrix[-1, -1] = -1.0  # Coefficient for Gamma_Last (Bottom Tail)
+
+        # Set the RHS to 0
+        rhs[-1] = 0.0
     return matrix, rhs
 
 

@@ -8,7 +8,7 @@ import visual as vis
 
 # Terminal Facing
 print("-----------------------------------------------------------------------------------------")
-print("NACA AIRFOIL SIMULATOR v1")
+print("NACA AIRFOIL SIMULATOR v2")
 
 user_naca_number = input(
     "Please enter the desired 4 digit NACA airfoil number: \n >>> ")
@@ -48,10 +48,10 @@ print("...")
 time.sleep(2)
 print(f"Readback parameters: NACA > {naca_number}, chord length > {chord_length} m, freestream velocity > {freestream_velocity} m/s, AOA > {angle_of_attack} deg., # of points > {num_points}. ")
 print("...")
-time.sleep(5)
+time.sleep(2)
 
 print("Calculating vortex panel method...")
-time.sleep(2)
+time.sleep(0.5)
 
 # Get x and y lists for upper + lower surface
 xu, yu, xl, yl = geo.generate_coords(
@@ -62,10 +62,10 @@ panels = phys.define_panels(xu, yu, xl, yl)
 
 #  Terminal facing
 print(f"Simulating {len(panels)} panels...")
-time.sleep(2)
+time.sleep(0.5)
 
 print("Calculating aerodynamics...")
-time.sleep(3)
+time.sleep(0.5)
 
 # This builds the massive "Influence Matrix" (A) and the "Wind Vector" (b)
 # Equation: [A] * [gamma] = [b]
@@ -82,7 +82,7 @@ for i, panel in enumerate(panels):
 solv.calculate_cp(panels, freestream_velocity, angle_of_attack)
 
 print("Generating flow visualization (may take a moment)...")
-time.sleep(2)
+time.sleep(0.5)
 
 #  Create a dynamic grid: we want to start 0.5c before the nose and end 0.5c after the tail
 x_start = -0.5 * chord_length
@@ -100,7 +100,7 @@ u, v, cp = solv.calculate_flow_field(
 
 print("-----------------------------------------------------------------------------------------")
 print("Simulation Successful! Vortex strengths calculated.")
-time.sleep(1)
+time.sleep(0.5)
 
 # Plot!
 vis.plot_flow_field(X, Y, u, v, cp, xu, yu, xl, yl)

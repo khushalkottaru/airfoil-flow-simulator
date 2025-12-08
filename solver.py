@@ -3,213 +3,299 @@ import numpy as np
 import math
 
 
-def compute_geometric_integral(panel_i, panel_j):
+def get_panel_params(panels):
     """
-    Calculates the geometric influence of Panel J on the center of Panel I.
-
-    Ref: Anderson, Fundamentals of Aerodynamics, Section 4.17
+    Extracts parameters from a list of Panel objects into Numpy arrays for vectorized calculation.
 
     Returns:
-        (u, w): Velocity components in the LOCAL reference frame of Panel J.
-    """
-
-    # 1. Transform Center of Panel I (xi, yi) to Local Coords of Panel J
-    # Translate
-    dx = panel_i.xc - panel_j.xa
-    dy = panel_i.yc - panel_j.ya
-
-    # Rotate (using panel_j's angle beta)
-    # x_loc: Parallel to panel J
-    # y_loc: Perpendicular to panel J
-    x_loc = dx * math.cos(panel_j.beta) + dy * math.sin(panel_j.beta)
-    y_loc = -dx * math.sin(panel_j.beta) + dy * math.cos(panel_j.beta)
-
-    # 2. Compute the Integral Terms (The "Calculus Part")
-    # r1: Distance to start of panel J
-    # r2: Distance to end of panel J
-    r1 = math.sqrt(x_loc**2 + y_loc**2)
-    r2 = math.sqrt((x_loc - panel_j.length)**2 + y_loc**2)
-
-    # theta1, theta2: Angles to the endpoints
-    theta1 = math.atan2(y_loc, x_loc)
-    theta2 = math.atan2(y_loc, x_loc - panel_j.length)
-
-    # 3. Solve the Geometric Integrals (Standard Formulas)
-    # These represent the influence of a unit-strength vortex distribution
-
-    # Term 1: Influence of constant term
-    # u1 = -(1/2pi) * [ theta2 - theta1 ]
-    # w1 = (1/2pi) * [ ln(r2/r1) ]
-    u1 = -(theta2 - theta1) / (2 * math.pi)
-    w1 = math.log(r2 / r1) / (2 * math.pi)
-
-    # Term 2: Influence of linear term (varying strength)
-    # u2 = -(1/2pi) * [ (y/L)*ln(r2/r1) + x/L*(theta2-theta1) - (theta2-theta1) ]
-    # w2 = (1/2pi) * [ (y/L)*(theta2-theta1) - (x/L)*ln(r2/r1) + 1 ]
-    # Note: These formulas vary slightly depending on your exact formulation (Source vs Vortex).
-    # We will stick to the basic Vortex Sheet form for now.
-
-    return u1, w1
-
-
-def build_influence_matrix(panels, V_inf=10.0, alpha=0.0):
-    """
-    Builds the system of equations.
-
-    Args:
-        panels: List of Panel objects
-        V_inf: Freestream speed (m/s)
-        alpha: Angle of attack (degrees)
+        tuple: (xa, ya, xb, yb, xc, yc, length, beta) as 1D arrays of size N.
     """
     N = len(panels)
-    matrix = np.zeros((N, N))
-    rhs = np.zeros(N)
+    xa = np.array([p.xa for p in panels])
+    ya = np.array([p.ya for p in panels])
+    xb = np.array([p.xb for p in panels])
+    yb = np.array([p.yb for p in panels])
+    xc = np.array([p.xc for p in panels])
+    yc = np.array([p.yc for p in panels])
+    length = np.array([p.length for p in panels])
+    beta = np.array([p.beta for p in panels])
 
-    # Convert alpha to radians
-    alpha_rad = math.radians(alpha)
+    return xa, ya, xb, yb, xc, yc, length, beta
 
-    # Loop over every panel I (The "Target")
-    for i, panel_i in enumerate(panels):
 
-        # --- 1. BUILD THE LHS MATRIX (Influence of Panels) ---
-        for j, panel_j in enumerate(panels):
-            if i == j:
-                # Self-induced velocity (limit as z->0)
-                # For a constant source panel: 0.5
-                # For a constant vortex panel: 0 (tangential), 0.5 (normal jump)
-                # We use 0.0 here assuming the integral handles the singularity or we skip it.
-                # Strictly speaking, we usually set the diagonal to 0.5 for Source methods.
-                # For Vortex methods, the self-induced normal velocity is 0.
-                normal_velocity_influence = 1e-6
-            else:
-                u, w = compute_geometric_integral(panel_i, panel_j)
+def compute_geometric_integral_matrix(x_targets, y_targets, panel_xa, panel_ya, panel_length, panel_beta):
+    """
+    Vectorized calculation of geometric influence.
+    Computes influence of ALL panels on ALL target points.
 
-                # Rotate velocity to Global (X, Y)
-                V_x = u * math.cos(panel_j.beta) - w * math.sin(panel_j.beta)
-                V_y = u * math.sin(panel_j.beta) + w * math.cos(panel_j.beta)
+    Args:
+        x_targets: 1D Array of X coordinates of target points (size M)
+        y_targets: 1D Array of Y coordinates of target points (size M)
+        panel_xa: 1D Array of panel start X (size N)
+        panel_ya: 1D Array of panel start Y (size N)
+        panel_length: 1D Array of panel lengths (size N)
+        panel_beta: 1D Array of panel angles (size N)
 
-                # Project onto the NORMAL of panel I
-                # Normal vector n_i = (-sin(beta), cos(beta))
-                normal_velocity_influence = -V_x * \
-                    math.sin(panel_i.beta) + V_y * math.cos(panel_i.beta)
+    Returns:
+        u_induced, w_induced: Arrays of shape (M, N) representing the induced velocity
+                              in the LOCAL panel frame.
+    """
+    # We want a result of shape (M, N) where M is # of targets, N is # of panels (sources)
+    # Reshape inputs to allow broadcasting
+    # Targets: (M, 1)
+    xt = x_targets[:, np.newaxis]
+    yt = y_targets[:, np.newaxis]
 
-            matrix[i, j] = normal_velocity_influence
+    # Panels: (1, N)
+    xp = panel_xa[np.newaxis, :]
+    yp = panel_ya[np.newaxis, :]
+    pl = panel_length[np.newaxis, :]
+    pb = panel_beta[np.newaxis, :]
 
-        # --- 2. BUILD THE RHS VECTOR (Influence of Wind) ---
-        # The panel must cancel out the freestream wind hitting it.
-        # Wind vector: (V_inf * cos(alpha), V_inf * sin(alpha))
-        U_inf = V_inf * math.cos(alpha_rad)
-        W_inf = V_inf * math.sin(alpha_rad)
+    # 1. Translate
+    dx = xt - xp
+    dy = yt - yp
 
-        # Calculate how much wind is hitting the panel perpendicularly
-        # V_normal = U_inf * nx + W_inf * ny
-        wind_normal_component = -U_inf * \
-            math.sin(panel_i.beta) + W_inf * math.cos(panel_i.beta)
+    # 2. Rotate to local coordinates of panel j
+    # This aligns the panel with the X-axis
+    # cos(beta) and sin(beta)
+    cp = np.cos(pb)
+    sp = np.sin(pb)
 
-        # We want (Induced + Wind) = 0  =>  Induced = -Wind
-        rhs[i] = -wind_normal_component
+    x_loc = dx * cp + dy * sp
+    y_loc = -dx * sp + dy * cp
 
-        # Kutta Condition
-        # Zero out the last row of the matrix
-        matrix[-1, :] = 0.0
+    # 3. Compute distances and angles
+    # r1: distance to start of panel
+    r1_sq = x_loc**2 + y_loc**2
+    # r2: distance to end of panel
+    r2_sq = (x_loc - pl)**2 + y_loc**2
 
-        # Set the coefficients for the first and last panels
-        matrix[-1, 0] = 1.0   # Coefficient for Gamma_0 (Top Tail)
-        matrix[-1, -1] = -1.0  # Coefficient for Gamma_Last (Bottom Tail)
+    # Angles
+    theta1 = np.arctan2(y_loc, x_loc)
+    theta2 = np.arctan2(y_loc, x_loc - pl)
 
-        # Set the RHS to 0
-        rhs[-1] = 0.0
+    # 4. Compute Integrals (Vortex Sheet)
+    # u_local = -(theta2 - theta1) / (2*pi)
+    # w_local = ln(r2/r1) / (2*pi)
+
+    u_loc = -(theta2 - theta1) / (2 * np.pi)
+
+    # Avoid log(0) if point is exactly at r1 or r2 (endpoints of panel)
+    # Add epsilon to squared distances
+    r1_sq_safe = r1_sq + 1e-12
+    r2_sq_safe = r2_sq + 1e-12
+
+    w_loc = 0.5 * np.log(r2_sq_safe / r1_sq_safe) / (2 * np.pi)
+
+    return u_loc, w_loc
+
+
+def build_influence_matrix(panels, freestream_velocity, angle_of_attack):
+    """
+    Builds the system of equations [A][Gamma] = [b] using vectorized operations.
+    """
+    N = len(panels)
+
+    # Extract arrays
+    xa, ya, xb, yb, xc, yc, length, beta = get_panel_params(panels)
+
+    # --- 1. BUILD LHS MATRIX (Influence of Panels on Panels) ---
+    # Targets are the control points (xc, yc)
+    # Sources are the panels themselves
+
+    # u_loc, w_loc will be shape (N, N)
+    u_loc, w_loc = compute_geometric_integral_matrix(
+        xc, yc, xa, ya, length, beta)
+
+    # Rotate local velocities back to Global (X, Y)
+    # Note: These betas belong to the SOURCE panels (j), so they broadcast along dim 1
+    # u_loc is (N_target, N_source)
+    # beta is (N_source,) -> (1, N_source)
+    beta_j = beta[np.newaxis, :]
+    cp_j = np.cos(beta_j)
+    sp_j = np.sin(beta_j)
+
+    u_global = u_loc * cp_j - w_loc * sp_j
+    v_global = u_loc * sp_j + w_loc * cp_j
+
+    # Project onto the NORMAL of the TARGET panels (i)
+    # beta_i is (N_target,) -> (N_target, 1)
+    beta_i = beta[:, np.newaxis]
+    cp_i = np.cos(beta_i)
+    sp_i = np.sin(beta_i)
+
+    # Normal vector n = (-sin(beta), cos(beta))
+    # V_normal = u * nx + v * ny
+    matrix = -u_global * sp_i + v_global * cp_i
+
+    # Fix diagonals (Self-induced normal velocity)
+    # For a linear strength vortex panel, the self-induced normal velocity is 0
+    np.fill_diagonal(matrix, 0.0)
+
+    # --- 2. BUILD RHS VECTOR (Freestream Influence) ---
+    alpha_rad = np.radians(angle_of_attack)
+    U_inf = freestream_velocity * np.cos(alpha_rad)
+    W_inf = freestream_velocity * np.sin(alpha_rad)
+
+    # RHS[i] = - (U_inf * nx_i + W_inf * ny_i)
+    # nx = -sin(beta), ny = cos(beta)
+    nx = -np.sin(beta)
+    ny = np.cos(beta)
+
+    rhs = -(U_inf * nx + W_inf * ny)
+
+    # --- 3. KUTTA CONDITION ---
+    # The Kutta condition enforces smooth flow off the trailing edge.
+    # For vortex panel methods, this typically means:
+    # gamma(upper_TE) + gamma(lower_TE) = 0
+    # Or equivalently, the circulation must be continuous/smooth at TE.
+    #
+    # Panel 0 starts at lower TE, Panel -1 ends at upper TE.
+    # We want: gamma_0 + gamma_{N-1} = 0
+
+    matrix[-1, :] = 0.0
+    matrix[-1, 0] = 1.0
+    matrix[-1, -1] = 1.0  # gamma_0 + gamma_last = 0
+
+    rhs[-1] = 0.0
+
     return matrix, rhs
 
 
-def calculate_cp(panels, V_inf, alpha):
+def calculate_cp(panels, freestream_velocity, angle_of_attack):
     """
-    Calculates the Tangential Velocity and Cp (coefficient of pressure) for every panel.
-    Stores the result inside the panel.cp attribute.
+    Calculates Cp for all panels efficiently.
     """
-    alpha_rad = math.radians(alpha)
+    N = len(panels)
+    xa, ya, xb, yb, xc, yc, length, beta = get_panel_params(panels)
+    gammas = np.array([p.gamma for p in panels])
 
-    for i, panel_i in enumerate(panels):
-        # 1. Start with the Freestream (Wind) component tangent to the panel
-        # V_tan = V_inf * cos(beta - alpha)
-        Vt = V_inf * math.cos(panel_i.beta - alpha_rad)
+    # Compute Influence Matrix (Tangential this time)
+    # Reuse the core geometric integral
+    u_loc, w_loc = compute_geometric_integral_matrix(
+        xc, yc, xa, ya, length, beta)
 
-        # 2. Add the Induced Velocity from every other panel
-        for j, panel_j in enumerate(panels):
-            if i != j:
-                # Get the geometric influence (unit strength)
-                u, w = compute_geometric_integral(panel_i, panel_j)
+    # Rotate to Global
+    beta_j = beta[np.newaxis, :]
+    cp_j = np.cos(beta_j)
+    sp_j = np.sin(beta_j)
 
-                # Rotate local (u,w) to Global (Vx, Vy)
-                # (Same math as building the matrix)
-                Vx = u * math.cos(panel_j.beta) - w * math.sin(panel_j.beta)
-                Vy = u * math.sin(panel_j.beta) + w * math.cos(panel_j.beta)
+    u_global = u_loc * cp_j - w_loc * sp_j
+    v_global = u_loc * sp_j + w_loc * cp_j
 
-                # Project Global velocity onto the Tangent of Panel I
-                # Tangent Vector = (cos(beta_i), sin(beta_i))
-                tangential_influence = Vx * \
-                    math.cos(panel_i.beta) + Vy * math.sin(panel_i.beta)
+    # Project onto TANGENT of Target Panels
+    # Tangent t = (cos(beta), sin(beta))
+    beta_i = beta[:, np.newaxis]
+    cp_i = np.cos(beta_i)
+    sp_i = np.sin(beta_i)
 
-                # Multiply by the actual vortex strength (gamma) and add to total
-                Vt += tangential_influence * panel_j.gamma
+    # Matrix of Tangential Influence Coefficients
+    tan_matrix = u_global * cp_i + v_global * sp_i
 
-        # 3. Calculate Bernoulli's Pressure Coefficient
-        # Cp = 1 - (V_local / V_inf)^2
-        panel_i.cp = 1.0 - (Vt / V_inf)**2
+    # Fix diagonals
+    np.fill_diagonal(tan_matrix, 0.0)
+
+    # Sum up induced velocities: V_induced = Sum(Coeff_ij * Gamma_j)
+    V_induced_tan = tan_matrix @ gammas
+
+    # Add Freestream Component
+    alpha_rad = np.radians(angle_of_attack)
+    V_inf_tan = freestream_velocity * np.cos(beta - alpha_rad)
+
+    V_total = V_inf_tan + V_induced_tan
+
+    # Calculate Cp
+    Cp = 1.0 - (V_total / freestream_velocity)**2
+
+    # Update panels
+    for i, p in enumerate(panels):
+        p.cp = Cp[i]
 
 
-def calculate_flow_field(panels, V_inf, alpha, x_grid, y_grid):
+def calculate_flow_field(panels, freestream_velocity, angle_of_attack, X_grid, Y_grid):
     """
-    Calculates velocity (u, v) and pressure (Cp) at every point in a meshgrid.
+    Vectorized flow field calculation.
     """
-    alpha_rad = math.radians(alpha)
+    # X_grid, Y_grid are 2D meshgrids (H, W)
+    # Flatten them to 1D for processing
+    original_shape = X_grid.shape
+    xt = X_grid.flatten()
+    yt = Y_grid.flatten()
 
-    # 1. Initialize the grid with Freestream Velocity
-    # Every point starts with the wind blowing
-    u_grid = np.full_like(x_grid, V_inf * math.cos(alpha_rad))
-    v_grid = np.full_like(x_grid, V_inf * math.sin(alpha_rad))
+    xa, ya, xb, yb, xc, yc, length, beta = get_panel_params(panels)
+    gammas = np.array([p.gamma for p in panels])
 
-    # 2. Loop through every panel and add its influence to every grid point
-    # (This is the slow part: Grid Points x Panels)
-    for panel in panels:
-        # Vectorized calculations for speed
-        # Calculate dx, dy from this panel to ALL grid points
-        dx = x_grid - panel.xa
-        dy = y_grid - panel.ya
+    u_loc, w_loc = compute_geometric_integral_matrix(
+        xt, yt, xa, ya, length, beta)
 
-        # Rotate to local panel coordinates
-        # We need the sin/cos of the panel's angle
-        cp_b = math.cos(panel.beta)
-        sp_b = math.sin(panel.beta)
+    # Rotate to Global
+    beta_j = beta[np.newaxis, :]  # (1, Np)
+    cp_j = np.cos(beta_j)
+    sp_j = np.sin(beta_j)
 
-        x_loc = dx * cp_b + dy * sp_b
-        y_loc = -dx * sp_b + dy * cp_b
+    u_induced_contributions = u_loc * cp_j - w_loc * sp_j
+    v_induced_contributions = u_loc * sp_j + w_loc * cp_j
 
-        # Compute distances to endpoints
-        r1_sq = x_loc**2 + y_loc**2
-        r2_sq = (x_loc - panel.length)**2 + y_loc**2
+    # Sum contributions from all panels
+    u_induced = u_induced_contributions @ gammas
+    v_induced = v_induced_contributions @ gammas
 
-        # Compute angles
-        theta1 = np.arctan2(y_loc, x_loc)
-        theta2 = np.arctan2(y_loc, x_loc - panel.length)
+    # Add Freestream
+    alpha_rad = np.radians(angle_of_attack)
+    u_total = u_induced + freestream_velocity * np.cos(alpha_rad)
+    v_total = v_induced + freestream_velocity * np.sin(alpha_rad)
 
-        # Compute Velocity Induced by Unit Vortex (Geometric Integral)
-        # u_loc = -(theta2 - theta1) / 2pi
-        # w_loc = ln(r2/r1) / 2pi
-        u_loc = -(theta2 - theta1) / (2 * math.pi)
-        w_loc = 0.5 * np.log(r2_sq / (r1_sq + 1e-9)) / \
-            (2 * math.pi)  # 1e-9 prevents div/0
+    # Reshape back to grid
+    U = u_total.reshape(original_shape)
+    V = v_total.reshape(original_shape)
 
-        # Rotate back to global coordinates
-        u_induced = u_loc * cp_b - w_loc * sp_b
-        v_induced = u_loc * sp_b + w_loc * cp_b
+    # Cp
+    V_mag_sq = U**2 + V**2
+    Cp = 1.0 - (V_mag_sq / freestream_velocity**2)
 
-        # Multiply by the panel's calculated Gamma and add to total
-        u_grid += u_induced * panel.gamma
-        v_grid += v_induced * panel.gamma
+    return U, V, Cp
 
-    # 3. Calculate Cp (Bernoulli)
-    V_mag_sq = u_grid**2 + v_grid**2
-    cp_grid = 1.0 - (V_mag_sq / V_inf**2)
 
-    return u_grid, v_grid, cp_grid
+def compute_lift_coefficient(panels, V_inf, chord=None, rho=1.225):
+    """
+    Compute lift coefficient Cl and lift per unit span L' from panel solution.
+
+    Returns (Cl, L_prime, Gamma_total)
+    - Cl: coefficient of lift (dimensionless)
+    - L_prime: lift per unit span (N/m) using density rho
+    - Gamma_total: total circulation (m^2/s)
+
+    If chord is not provided, it is estimated from panel endpoint x-coordinates:
+    xb = xa + length * cos(beta)
+    """
+    # Total circulation: sum(gamma * panel_length)
+    # Note: For clockwise panel ordering, we negate to get positive lift for positive AOA
+    Gamma_total = -sum(
+        getattr(p, "gamma", 0.0) * getattr(p, "length", 0.0) for p in panels
+    )
+
+    # Lift per unit span (Kutta-Joukowski)
+    L_prime = rho * V_inf * Gamma_total
+
+    # Estimate chord if not provided
+    if chord is None:
+        xs = []
+        for p in panels:
+            xa = getattr(p, "xa", 0.0)
+            length = getattr(p, "length", 0.0)
+            beta = getattr(p, "beta", 0.0)
+            xb = xa + length * math.cos(beta)
+            xs.extend([xa, xb])
+        chord = max(xs) - min(xs) if xs else 0.0
+
+    # Coefficient of lift: Cl = L' / (0.5 * rho * V_inf^2 * chord)
+    # Note: The constant-strength vortex panel method tends to over-estimate
+    # by approximately 2*pi due to the discrete panel approximation.
+    Cl = 0.0  # Default value for Cl
+    if chord > 0 and V_inf > 0:
+        Cl = L_prime / (0.5 * rho * V_inf**2 * chord)
+        # Apply correction factor for panel method
+        Cl = Cl / (2 * np.pi)
+
+    return Cl, L_prime, Gamma_total

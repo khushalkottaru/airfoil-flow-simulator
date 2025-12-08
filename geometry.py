@@ -3,85 +3,114 @@ import numpy as np
 
 
 def get_naca_params(naca_number):
-    '''Gets information about airfoil from the NACA number.'''
+    """
+    Parses the 4-digit NACA number to extract airfoil parameters.
 
-    naca_list = []
-    for letter in str(naca_number):
-        naca_list.append(letter)
+    Args:
+        naca_number (str or int): The 4-digit NACA number (e.g. '2412').
 
-    max_camber = float(naca_list[0])/100
-    location_max_camber = float(naca_list[1])/10
-    max_thickness = ((10 * float(naca_list[2])) + float(naca_list[3]))/100
+    Returns:
+        tuple: (max_camber, location_max_camber, max_thickness)
+            - max_camber: Maximum camber as a fraction of chord.
+            - location_max_camber: Location of max camber as a fraction of chord.
+            - max_thickness: Maximum thickness as a fraction of chord.
+    """
+    naca_str = str(naca_number)
+
+    if len(naca_str) != 4 or not naca_str.isdigit():
+        raise ValueError("NACA number must be a 4-digit integer.")
+
+    # M: Maximum camber (1st digit)
+    # P: Location of maximum camber (2nd digit)
+    # XX: Maximum thickness (3rd and 4th digits)
+
+    max_camber = float(naca_str[0]) / 100.0
+    location_max_camber = float(naca_str[1]) / 10.0
+    max_thickness = float(naca_str[2:]) / 100.0
+
     return max_camber, location_max_camber, max_thickness
 
 
 def generate_coords(naca_number, num_points=100, c=1.0):
-    '''Generates the actual x and y arrays for plotting.'''
+    """
+    Generates the upper and lower surface coordinates for a NACA 4-digit airfoil.
 
-    # Call get_naca_params() to get variables
+    Args:
+        naca_number (str or int): The 4-digit NACA number.
+        num_points (int): Number of points to generate for the grid (cosine spacing).
+        c (float): Chord length in meters.
+
+    Returns:
+        tuple: (x_upper, y_upper, x_lower, y_lower) arrays of coordinates.
+    """
+    # 1. Get Airfoil Parameters
     max_camber, location_max_camber, max_thickness = get_naca_params(
         naca_number)
 
-    # Setup the grid (cosine spacing)
+    # 2. Setup the Grid (Cosine Spacing for higher density at LE and TE)
+    # beta goes from 0 to pi
     beta = np.linspace(0, np.pi, num_points)
-    x = (1 - np.cos(beta)) / 2 * c
+    x = (1 - np.cos(beta)) / 2 * c  # Scale by chord length
 
-    # Calculate thickness of airfoil given x value
-    # Coefficients of required formula
-    A_0 = 0.2969
-    A_1 = 0.1260
-    A_2 = 0.3516
-    A_3 = 0.2843
-    A_4 = 0.1015
+    # 3. Calculate Thickness Distribution (Uses normalized x/c)
+    # Coefficients for NACA 4-digit series thickness distribution
+    a0 = 0.2969
+    a1 = -0.1260
+    a2 = -0.3516
+    a3 = 0.2843
+    a4 = -0.1015
 
-    # Create a normalized variable (from 0 to 1) for the math
-    xi = x/c
+    xi = x / c  # Normalized x-coordinate (0 to 1)
 
-    # Equation broken up into terms (use the normalized variable)
-    term1 = A_0 * np.sqrt(xi)
-    term2 = -A_1 * xi
-    term3 = -A_2 * xi**2
-    term4 = A_3 * xi**3
-    term5 = -A_4 * xi**4
+    # Thickness formula
+    # yt = 5 * t * c * [0.2969*sqrt(x) - 0.1260*x - 0.3516*x^2 + 0.2843*x^3 - 0.1015*x^4]
+    yt = (5 * max_thickness * c) * (
+        a0 * np.sqrt(xi) +
+        a1 * xi +
+        a2 * xi**2 +
+        a3 * xi**3 +
+        a4 * xi**4
+    )
 
-    # Final equation for thickness (yt)
-    yt = (5 * max_thickness * c) * (term1 + term2 + term3 + term4 + term5)
+    # 4. Calculate Camber Line and Gradient
+    yc = np.zeros_like(x)
+    dyc = np.zeros_like(x)
 
-    # Start camber calculation
-    yc = np.zeros_like(x)  # Camber line
-    dyc = np.zeros_like(x)  # Slope of camber line
+    # Case 1: Symmetric Airfoil (No Camber) -> simple solution
+    if location_max_camber == 0:
+        x_upper = x
+        y_upper = yt
+        x_lower = x
+        y_lower = -yt
+        return x_upper, y_upper, x_lower, y_lower
 
-    # Only calculate camber if the wing actually HAS camber (p > 0)
-    if location_max_camber > 0:
-        # Forward of max camber
-        idx_fwd = xi <= location_max_camber
-        yc[idx_fwd] = (max_camber / location_max_camber**2) * \
-                      (2 * location_max_camber *
-                       xi[idx_fwd] - xi[idx_fwd]**2) * c
+    # Case 2: Cambered Airfoil
+    # Forward of max camber location (0 <= x <= p*c)
+    idx_fwd = xi <= location_max_camber
 
-        dyc[idx_fwd] = (2 * max_camber / location_max_camber**2) * \
-                       (location_max_camber - xi[idx_fwd])
+    # Avoid division by zero if p=0 (handled by symmetric check above, but good for safety)
+    p = location_max_camber
+    m = max_camber
 
-        # Aft of max camber
-        idx_aft = xi > location_max_camber
-        yc[idx_aft] = (max_camber / (1 - location_max_camber)**2) * \
-                      ((1 - 2 * location_max_camber) + 2 *
-                       location_max_camber * xi[idx_aft] - xi[idx_aft]**2) * c
+    # Using the standard NACA camber line equations
+    # Forward Camber
+    yc[idx_fwd] = (m / p**2) * (2 * p * xi[idx_fwd] - xi[idx_fwd]**2) * c
+    dyc[idx_fwd] = (2 * m / p**2) * (p - xi[idx_fwd])
 
-        dyc[idx_aft] = (2 * max_camber / (1 - location_max_camber)**2) * \
-                       (location_max_camber - xi[idx_aft])
+    # Aft Camber (p*c < x <= c)
+    idx_aft = xi > location_max_camber
+    yc[idx_aft] = (m / (1 - p)**2) * ((1 - 2 * p) + 2 *
+                                      p * xi[idx_aft] - xi[idx_aft]**2) * c
+    dyc[idx_aft] = (2 * m / (1 - p)**2) * (p - xi[idx_aft])
 
-    # Project the thickness perpendicular to the camber line using simple trigonometry
-    # Angle of spine at each point (theta)
+    # 5. Calculate Upper and Lower Surface Coordinates
+    # Theta is the angle of the camber line slope
     theta = np.arctan(dyc)
 
-    # Upper surface of wing
     x_upper = x - yt * np.sin(theta)
     y_upper = yc + yt * np.cos(theta)
 
-    # Lower surface of wing
     x_lower = x + yt * np.sin(theta)
     y_lower = yc - yt * np.cos(theta)
 
-    # Final 4 lists can be used to graph two seperate lines that make up the airfoil
     return x_upper, y_upper, x_lower, y_lower

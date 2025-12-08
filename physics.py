@@ -56,9 +56,3 @@ def define_panels(xu, yu, xl, yl):
         panels.append(panel)
 
     return panels
-
-# Make sure air flows only tangential to the airfoil
-
-# Calculate how much each panel pushes on another
-
-# Calculate "vortex strength" that satisfies no-penetration condition

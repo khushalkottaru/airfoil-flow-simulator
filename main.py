@@ -1,6 +1,5 @@
 '''Main file for the program.'''
 import numpy as np
-import time
 import geometry as geo
 import physics as phys
 import solver as solv
@@ -8,7 +7,7 @@ import visual as vis
 
 # Terminal Facing
 print("-----------------------------------------------------------------------------------------")
-print("NACA AIRFOIL SIMULATOR v2.5")
+print("NACA AIRFOIL SIMULATOR v3.0")
 
 
 def get_parameter(prompt, default, param_type, min_val=None, max_val=None):
@@ -26,8 +25,8 @@ def get_parameter(prompt, default, param_type, min_val=None, max_val=None):
         Validated parameter value
     """
     while True:
-        user_input = input(prompt + "\n >>> ")
-        if user_input == "":
+        user_input = input(f"{prompt} [Default: {default}]\n >>> ")
+        if user_input.strip() == "":
             return default
 
         try:
@@ -45,46 +44,51 @@ def get_parameter(prompt, default, param_type, min_val=None, max_val=None):
 
 
 try:
-    user_naca_number = input(
-        "Please enter the desired 4 digit NACA airfoil number: \n >>> ")
-    naca_number = 2412 if user_naca_number == "" else str(user_naca_number)
+    # Get NACA Number
+    while True:
+        user_naca = input(
+            "Enter the 4-digit NACA airfoil number [Default: 2412]: \n >>> ")
+        if user_naca.strip() == "":
+            naca_number = "2412"
+            break
+
+        # Validation
+        if len(user_naca.strip()) == 4 and user_naca.strip().isdigit():
+            naca_number = user_naca.strip()
+            break
+        else:
+            print("Invalid input. Please enter exactly 4 digits (e.g., 2412, 0012).")
 
     chord_length = get_parameter(
-        "Please enter the desired length of your chord (m):", 1, float, min_val=0.1)
+        "Chord length (m)", 1.0, float, min_val=0.1)
 
     freestream_velocity = get_parameter(
-        "How fast is the airflow relative to the airfoil (m/s)?", 10.0, float, min_val=0.1)
+        "Freestream velocity (m/s)", 10.0, float, min_val=0.1)
 
     angle_of_attack = get_parameter(
-        "What is the angle of attack (deg)?", 0.0, float, min_val=-90, max_val=90)
+        "Angle of attack (deg)", 0.0, float, min_val=-90, max_val=90)
 
     num_points = get_parameter(
-        "How many points would you like the simulation to generate?", 100, int, min_val=10, max_val=500)
+        "Number of panels (simulation quality)", 100, int, min_val=10, max_val=1000)
 
-    print("...")
-    time.sleep(2)
+    print("\n-----------------------------------------------------------------------------------------")
+    print(f"Simulating NACA {naca_number}")
     print(
-        f"Readback parameters: NACA > {naca_number}, chord length > {chord_length} m, freestream velocity > {freestream_velocity} m/s, AOA > {angle_of_attack} deg., # of points > {num_points}. ")
-    print("...")
-    time.sleep(2)
+        f"Chord: {chord_length}m | Velocity: {freestream_velocity}m/s | AOA: {angle_of_attack} deg")
+    print("-----------------------------------------------------------------------------------------")
 
-    print("Calculating vortex panel method...")
-    time.sleep(0.5)
-
+    print("\n[1/4] Generating Geometry...", end="\r")
     # Get x and y lists for upper + lower surface
     xu, yu, xl, yl = geo.generate_coords(
         naca_number, num_points=num_points, c=chord_length)
+    print("[1/4] Geometry Generated.   ")
 
+    print("[2/4] Defining Panels...", end="\r")
     # Define the panels for the airfoil
     panels = phys.define_panels(xu, yu, xl, yl)
+    print(f"[2/4] Defined {len(panels)} Panels.     ")
 
-    #  Terminal facing
-    print(f"Simulating {len(panels)} panels...")
-    time.sleep(0.5)
-
-    print("Calculating aerodynamics...")
-    time.sleep(0.5)
-
+    print("[3/4] Solving Aerodynamics (Vectorized)...", end="\r")
     # This builds the massive "Influence Matrix" (A) and the "Wind Vector" (b)
     # Equation: [A] * [gamma] = [b]
     A, b = solv.build_influence_matrix(
@@ -98,16 +102,21 @@ try:
         panel.gamma = gamma[i]
 
     solv.calculate_cp(panels, freestream_velocity, angle_of_attack)
+    print("[3/4] Solution Converged.                 ")
 
-    print("Generating flow visualization (may take a moment)...")
-    time.sleep(0.5)
-
+    print("[4/4] Computing Flow Field Visualization...", end="\r")
     #  Create a dynamic grid: we want to start 0.5c before the nose and end 0.5c after the tail
     x_start = -0.5 * chord_length
     x_end = 1.5 * chord_length
     y_span = 1.0 * chord_length
 
-    grid_size = int(100 * chord_length)
+    # Increased resolution slightly as it's faster now
+    grid_size = int(150 * chord_length)
+    if grid_size < 100:
+        grid_size = 100
+    if grid_size > 300:
+        grid_size = 300  # Cap to avoid hanging on massive coords
+
     x_vals = np.linspace(x_start, x_end, grid_size)
     y_vals = np.linspace(-y_span, y_span, grid_size)
     X, Y = np.meshgrid(x_vals, y_vals)
@@ -115,15 +124,24 @@ try:
     # Calculate the Flow Physics
     u, v, cp = solv.calculate_flow_field(
         panels, freestream_velocity, angle_of_attack, X, Y)
+    print("[4/4] Visualization Ready.                 ")
 
     print("-----------------------------------------------------------------------------------------")
-    print("Simulation Successful! Vortex strengths calculated.")
-    time.sleep(0.5)
+    print("Simulation Successful!")
+    print("Opening Plot Window...")
 
-    vis.plot_flow_field(X, Y, u, v, cp, xu, yu, xl, yl)
+    # Calculate Cl for display (Optional, but nice)
+    cl, _, _ = solv.compute_lift_coefficient(
+        panels, freestream_velocity, chord=chord_length)
+    print(
+        f"Estimated Cl: {cl:.4f} (Note: May over-estimate magnitude due to BPM limitations)")
+
+    vis.plot_flow_field(X, Y, u, v, cp, xu, yu, xl, yl, cl)
 
 except Exception as e:
-    print("-----------------------------------------------------------------------------------------")
-    print("An error occurred during simulation. Please check your inputs and try again.")
+    print("\n-----------------------------------------------------------------------------------------")
+    print("An error occurred during simulation.")
     print(f"Error: {str(e)}")
+    import traceback
+    traceback.print_exc()
     print("-----------------------------------------------------------------------------------------")

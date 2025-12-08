@@ -31,7 +31,7 @@ $$[A] \cdot [\Gamma] = [RHS]$$
 Solving this matrix yields the vortex strength $\Gamma$ for each panel, which is integrated to find the Coefficient of Pressure ($C_p$) and Lift ($C_l$).
 Note: Due to d'Alembert's paradox for inviscid flow, induced drag is theoretically zero.
 
-## Instalation
+## Installation
 
 1. Clone the repository:
 git clone [https://github.com/YOUR_USERNAME/airfoil-flow-sim.git](https://github.com/YOUR_USERNAME/airfoil-flow-sim.git)
@@ -40,6 +40,8 @@ git clone [https://github.com/YOUR_USERNAME/airfoil-flow-sim.git](https://github
 pip install -r requirements.txt
 
 ## Usage
+
+### CLI Version
 Run the main simulation controller:
 python main.py
 
@@ -47,6 +49,25 @@ Follow the CLI prompts to input your flight parameters, including:
 > NACA number (e.g., 2412 for a cambered Cessna wing, 0012 for a symmetrical stabilizer)
 > Angle of Attack: (e.g., 5.0 degrees)
 > Chord Length: Scale the wing geometry.
+
+### Browser-Based Simulator (Interactive)
+A fully interactive web version is available with real-time particle animation and instant parameter feedback.
+
+1. Navigate to the `web` directory:
+   ```bash
+   cd web
+   ```
+2. Start a local server:
+   ```bash
+   python3 -m http.server 8080
+   ```
+3. Open your browser and go to:
+   [http://localhost:8080](http://localhost:8080)
+
+**Web Features:**
+- **Real-time Controls**: Adjust Camber, Thickness, and Angle of Attack on the fly.
+- **Particle Animation**: Visualize airflow dynamics with animated streamlines.
+- **Modern UI**: Dark-themed interface with live lift coefficient ($C_l$) updates.
 
 ## Visualization
 The engine produces one primary output:

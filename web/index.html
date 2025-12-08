@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Interactive NACA airfoil flow simulator with real-time particle animation">
+    <title>Airfoil Flow Simulator</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Canvas Area -->
+        <div class="canvas-container">
+            <canvas id="canvas"></canvas>
+        </div>
+        
+        <!-- Control Panel -->
+        <aside class="control-panel">
+            <header class="panel-header">
+                <h1>Airfoil Flow Simulator</h1>
+                <p class="subtitle">Vortex Panel Method</p>
+            </header>
+            
+            <!-- NACA Display -->
+            <div class="naca-display">
+                <div class="label">Current Airfoil</div>
+                <div class="value" id="nacaDisplay">NACA 2412</div>
+            </div>
+            
+            <!-- NACA Parameters -->
+            <section class="section">
+                <h2 class="section-title">Airfoil Shape</h2>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Maximum Camber</span>
+                        <span class="control-value" id="nacaCamberVal">2</span>
+                    </label>
+                    <input type="range" id="nacaCamber" min="0" max="9" value="2" step="1">
+                </div>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Camber Position</span>
+                        <span class="control-value" id="nacaCamberPosVal">4</span>
+                    </label>
+                    <input type="range" id="nacaCamberPos" min="0" max="9" value="4" step="1">
+                </div>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Thickness</span>
+                        <span class="control-value" id="nacaThicknessVal">12</span>
+                    </label>
+                    <input type="range" id="nacaThickness" min="1" max="30" value="12" step="1">
+                </div>
+            </section>
+            
+            <!-- Flow Parameters -->
+            <section class="section">
+                <h2 class="section-title">Flow Conditions</h2>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Angle of Attack</span>
+                        <span class="control-value" id="angleOfAttackVal">5°</span>
+                    </label>
+                    <input type="range" id="angleOfAttack" min="-15" max="15" value="5" step="0.5">
+                </div>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Freestream Velocity</span>
+                        <span class="control-value" id="velocityVal">10 m/s</span>
+                    </label>
+                    <input type="range" id="velocity" min="1" max="50" value="10" step="1">
+                </div>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Chord Length</span>
+                        <span class="control-value" id="chordVal">1.0 m</span>
+                    </label>
+                    <input type="range" id="chord" min="0.5" max="3" value="1" step="0.1">
+                </div>
+            </section>
+            
+            <!-- Animation Control -->
+            <section class="section">
+                <h2 class="section-title">Animation</h2>
+                
+                <div class="control-group">
+                    <label class="control-label">
+                        <span>Speed</span>
+                        <span class="control-value" id="animSpeedVal">1x</span>
+                    </label>
+                    <input type="range" id="animSpeed" min="0.25" max="3" value="1" step="0.25">
+                </div>
+            </section>
+            
+            <!-- Aerodynamic Results -->
+            <section class="section">
+                <h2 class="section-title">Results</h2>
+                
+                <div class="stats-grid">
+                    <div class="stat-card highlight">
+                        <div class="stat-label">Lift Coefficient (Cₗ)</div>
+                        <div class="stat-value" id="clValue">0.0000</div>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Info -->
+            <footer class="info-footer">
+                <p>
+                    Particles show airflow around the wing cross-section.
+                    <br>
+                    Faster flow = warmer colors.
+                </p>
+            </footer>
+        </aside>
+    </div>
+    
+    <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import visual as vis
 
 # Terminal Facing
 print("-----------------------------------------------------------------------------------------")
-print("NACA AIRFOIL SIMULATOR v3.0")
+print("NACA AIRFOIL SIMULATOR v4.0")
 
 
 def get_parameter(prompt, default, param_type, min_val=None, max_val=None):
